@@ -1,0 +1,30 @@
+name: Export Conso Dashboard source
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/export-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore verified source
+        run: python restore_payload.py
+      - name: Archive source
+        run: tar -czf conso-dashboard-source.tar.gz app.py wms_reader.py normalize.py persistence.py window_layout.py version_info.txt requirements-windows.txt conso_dashboard.ico
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Conso-Dashboard-Source
+          path: conso-dashboard-source.tar.gz
+          if-no-files-found: error
+          retention-days: 7
