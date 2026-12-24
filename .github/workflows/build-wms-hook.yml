@@ -1,0 +1,43 @@
+name: Build ConsoTarget WMS runtime hook
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "build/pyi_rth_wms_board.py"
+      - ".github/workflows/build-wms-hook.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Python 3.11 runtime hook
+        run: |
+          python -m py_compile build/pyi_rth_wms_board.py
+          mkdir -p dist
+          cp build/__pycache__/pyi_rth_wms_board.cpython-311.pyc dist/pyi_rth_wms_board.pyc
+          python - <<'PY'
+          from pathlib import Path
+          import marshal
+          p=Path("dist/pyi_rth_wms_board.pyc")
+          b=p.read_bytes()
+          code=marshal.loads(b[16:])
+          if code.co_name != "<module>":
+              raise SystemExit("Unexpected compiled hook")
+          p.write_bytes(marshal.dumps(code))
+          print("Python 3.11 hook compiled and marshalled for PyInstaller CArchive")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ConsoTarget-WMS-Hook-Python311
+          path: dist/pyi_rth_wms_board.pyc
+          if-no-files-found: error
+          retention-days: 7
