@@ -10,8 +10,6 @@ import tarfile
 ROOT = Path(__file__).resolve().parent
 PAYLOAD = ROOT / "build_payload"
 EXPECTED_SHA256 = "ca347158ac8470c84ef98860cae4da9e2a81a4458f9454246693ddc1c8b80004"
-SOURCE_ROOT = "Conso_Dashboard_2.1.1_Windows_Project"
-
 def main() -> None:
     parts = sorted(PAYLOAD.glob("source_*.b64"))
     expected_names = [f"source_{i:02d}.b64" for i in range(10)]
@@ -41,24 +39,19 @@ def main() -> None:
     with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as archive:
         for member in archive.getmembers():
             path_parts = PurePosixPath(member.name).parts
-            if not path_parts or path_parts[0] != SOURCE_ROOT:
+            if (
+                PurePosixPath(member.name).is_absolute()
+                or len(path_parts) != 1
+                or path_parts[0] in ("", ".", "..")
+            ):
                 raise SystemExit(f"Unexpected path in source archive: {member.name}")
-            if len(path_parts) == 1:
-                continue
-            if not member.isfile() and not member.isdir():
+            if not member.isfile():
                 raise SystemExit(f"Unsupported archive entry: {member.name}")
 
-            target = ROOT.joinpath(*path_parts[1:])
-            if ROOT not in target.resolve().parents and target.resolve() != ROOT:
-                raise SystemExit(f"Unsafe archive path: {member.name}")
-            if member.isdir():
-                target.mkdir(parents=True, exist_ok=True)
-                continue
-
+            target = ROOT / path_parts[0]
             source = archive.extractfile(member)
             if source is None:
                 raise SystemExit(f"Cannot read archive file: {member.name}")
-            target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(source.read())
             restored += 1
 
