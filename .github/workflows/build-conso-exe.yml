@@ -1,0 +1,83 @@
+name: Build Conso Dashboard 2.1.1 Windows EXE
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "build_payload/**"
+      - "restore_payload.py"
+      - ".github/workflows/build-conso-exe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Windows x64 executable
+    runs-on: windows-latest
+    steps:
+      - name: Checkout verified source payload
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+
+      - name: Restore and verify source archive
+        run: python restore_payload.py
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-windows.txt
+
+      - name: Compile Python modules
+        run: python -m py_compile app.py wms_reader.py normalize.py persistence.py window_layout.py
+
+      - name: Run unit tests
+        run: python -m unittest -v
+
+      - name: Build single-file Windows EXE
+        run: >-
+          python -m PyInstaller --noconfirm --clean --onefile --windowed
+          --name Conso_Dashboard --version-file version_info.txt
+          --icon conso_dashboard.ico --add-data "conso_dashboard.ico;."
+          --collect-all playwright --collect-all greenlet
+          --hidden-import=playwright.sync_api --hidden-import=greenlet
+          --hidden-import=tkinter --hidden-import=tkinter.ttk app.py
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist/Conso_Dashboard.exe")) {
+            throw "Build did not produce dist/Conso_Dashboard.exe"
+          }
+          $exe = Get-Item "dist/Conso_Dashboard.exe"
+          if ($exe.Length -lt 1000000) {
+            throw "Executable is unexpectedly small: $($exe.Length) bytes"
+          }
+          Get-FileHash "dist/Conso_Dashboard.exe" -Algorithm SHA256 | Format-List
+          $exe | Format-List Name,Length,LastWriteTime
+
+      - name: Upload Windows executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Conso_Dashboard-2.1.1-Windows-x64
+          path: dist/Conso_Dashboard.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish downloadable EXE release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.1.1-windows
+          name: Conso Dashboard 2.1.1 — Windows x64
+          target_commitish: main
+          files: dist/Conso_Dashboard.exe
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
