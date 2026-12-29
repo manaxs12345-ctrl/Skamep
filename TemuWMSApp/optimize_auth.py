@@ -110,11 +110,6 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
         '                            "Не удалось запустить Microsoft Edge. Проверь, что Edge установлен и не занят другим процессом. "\n',
         '                            "Не удалось запустить Google Chrome. Проверь, что Chrome установлен и не занят другим процессом. "\n',
     )
-    replace_once(
-        reader_path,
-        '                                        self._emit("auth_wait", message="Вход ещё не завершён. Заверши авторизацию в окне Edge.")\n',
-        '                                        self._emit("auth_wait", message="Вход ещё не завершён. Заверши авторизацию в окне Google Chrome.")\n',
-    )
 
     replace_once(
         reader_path,
@@ -165,7 +160,7 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
         '''                        authenticated_at_start = _page_is_authenticated(page)
                         self._emit("ready", url=page.url, headless=mode, authenticated=authenticated_at_start)
 ''',
-        '''                        # A persisted Edge session may finish its SSO redirect after
+        '''                        # A persisted Chrome session may finish its SSO redirect after
                         # DOMContentLoaded. Give it a short grace period before showing login.
                         authenticated_page = _select_wms_page(pages, require_authenticated=True)
                         if mode and authenticated_page is None:
@@ -264,7 +259,7 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
                                         break
                                     if not mode and not authenticated:
                                         candidate_sent = False
-                                        self._emit("auth_wait", message="Вход ещё не завершён. Заверши авторизацию в окне Edge.")
+                                        self._emit("auth_wait", message="Вход ещё не завершён. Заверши авторизацию в окне Google Chrome.")
                                     if mode and not authenticated:
 ''',
     )
