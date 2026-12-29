@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 
@@ -218,13 +219,15 @@ def main() -> None:
         app_path,
         '        if not hasattr(self, "details"):\n            return\n        self.details.delete(*self.details.get_children())\n',
         '        if not hasattr(self, "details"):\n            return\n'
+        '        _apply_temu_visual_style(self)\n'
         '        table_style = ttk.Style(self)\n'
-        '        table_style.configure("TemuWMS.Treeview", background="#F7F9FC", fieldbackground="#F7F9FC",\n'
-        '                             foreground="#1F2D3D", rowheight=32, font=("Segoe UI", 9), borderwidth=0)\n'
-        '        table_style.configure("TemuWMS.Treeview.Heading", background="#E8EEF6", foreground="#253B57",\n'
-        '                             font=("Segoe UI", 9, "bold"), relief="flat", padding=(10, 9))\n'
-        '        table_style.map("TemuWMS.Treeview", background=[("selected", "#D7E8FC")],\n'
-        '                        foreground=[("selected", "#15283F")])\n'
+        '        table_style.configure("TemuWMS.Treeview", background="#FFFFFF", fieldbackground="#FFFFFF",\n'
+        '                             foreground="#1D3048", rowheight=36, font=("Segoe UI", 9), borderwidth=0)\n'
+        '        table_style.configure("TemuWMS.Treeview.Heading", background="#17324F", foreground="#FFFFFF",\n'
+        '                             font=("Segoe UI", 9, "bold"), relief="flat", padding=(12, 12))\n'
+        '        table_style.map("TemuWMS.Treeview", background=[("selected", "#DCEAFF")],\n'
+        '                        foreground=[("selected", "#17324F")])\n'
+        '        table_style.map("TemuWMS.Treeview.Heading", background=[("active", "#24496D")])\n'
         '        self.details.configure(style="TemuWMS.Treeview")\n'
         '        self.details.delete(*self.details.get_children())\n',
     )
@@ -296,21 +299,104 @@ def display_fields(obj: dict[str, Any], max_fields: int = 120) -> dict[str, str]
         '                current_value = merged.get(field)\n',
     )
 
+    # Insert a cohesive application-wide palette and ttk theme after PALETTE is defined.
+    app_source = app_path.read_text(encoding="utf-8")
+    syntax_tree = ast.parse(app_source)
+    palette_nodes = []
+    for node in syntax_tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "PALETTE" for target in node.targets):
+            palette_nodes.append(node)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "PALETTE":
+            palette_nodes.append(node)
+    if len(palette_nodes) != 1:
+        raise SystemExit(f"app.py: expected one PALETTE declaration, found {len(palette_nodes)}")
+    palette_line = palette_nodes[0].end_lineno
+    theme_source = '''
+
+# Temu WMS visual theme: clean surfaces, deep navy table headings and blue accents.
+for _palette_key in tuple(PALETTE):
+    _palette_name = str(_palette_key).lower().replace("-", "_").replace(" ", "_")
+    _is_bg = "bg" in _palette_name or "background" in _palette_name or "surface" in _palette_name
+    if "warning" in _palette_name or "yellow" in _palette_name:
+        PALETTE[_palette_key] = "#FFF3D6" if _is_bg else "#A86F12"
+    elif "danger" in _palette_name or "error" in _palette_name or "red" in _palette_name:
+        PALETTE[_palette_key] = "#FDEBED" if _is_bg else "#C2414B"
+    elif "success" in _palette_name or "green" in _palette_name:
+        PALETTE[_palette_key] = "#E6F5EF" if _is_bg else "#138365"
+    elif "header" in _palette_name or "nav" in _palette_name or "banner" in _palette_name:
+        PALETTE[_palette_key] = "#17324F"
+    elif "border" in _palette_name or "divider" in _palette_name or "line" in _palette_name:
+        PALETTE[_palette_key] = "#DFE7F1"
+    elif "muted" in _palette_name or "subtle" in _palette_name or "secondary" in _palette_name:
+        PALETTE[_palette_key] = "#718198"
+    elif "panel" in _palette_name or "card" in _palette_name:
+        PALETTE[_palette_key] = "#FFFFFF"
+    elif "accent" in _palette_name or "primary" in _palette_name or "blue" in _palette_name:
+        PALETTE[_palette_key] = "#2F6FED"
+    elif _is_bg:
+        PALETTE[_palette_key] = "#FFFFFF" if "surface" in _palette_name else "#F3F6FB"
+    elif "text" in _palette_name or "foreground" in _palette_name or _palette_name.endswith("_fg"):
+        PALETTE[_palette_key] = "#20334A"
+
+def _apply_temu_visual_style(root):
+    if getattr(root, "_temu_visual_style_applied", False):
+        return
+    try:
+        style = ttk.Style(root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(".", font=("Segoe UI", 9), background="#F3F6FB", foreground="#20334A")
+        style.configure("TFrame", background="#F3F6FB")
+        style.configure("TLabel", background="#F3F6FB", foreground="#20334A",
+                        font=("Segoe UI", 9))
+        style.configure("TButton", font=("Segoe UI", 9, "bold"), padding=(12, 8),
+                        relief="flat", borderwidth=0, background="#E8EEF7",
+                        foreground="#203A59")
+        style.map("TButton",
+                  background=[("pressed", "#D5E2F2"), ("active", "#DDE8F6"), ("disabled", "#EEF2F7")],
+                  foreground=[("disabled", "#9AA7B7")])
+        style.configure("Primary.TButton", background="#2F6FED", foreground="#FFFFFF",
+                        padding=(14, 9), font=("Segoe UI", 9, "bold"))
+        style.map("Primary.TButton",
+                  background=[("pressed", "#1F55C5"), ("active", "#245FD7")],
+                  foreground=[("disabled", "#DCE6F7")])
+        style.configure("Secondary.TButton", background="#E8EEF7", foreground="#244361",
+                        padding=(12, 8), font=("Segoe UI", 9, "bold"))
+        style.map("Secondary.TButton", background=[("pressed", "#D5E2F2"), ("active", "#DDE8F6")])
+        style.configure("TEntry", padding=(10, 8), fieldbackground="#FFFFFF",
+                        foreground="#20334A", bordercolor="#D5DFEC", lightcolor="#D5DFEC",
+                        darkcolor="#D5DFEC")
+        style.map("TEntry", fieldbackground=[("focus", "#FFFFFF")],
+                  bordercolor=[("focus", "#2F6FED")])
+        style.configure("TCombobox", padding=(8, 6), fieldbackground="#FFFFFF",
+                        foreground="#20334A", bordercolor="#D5DFEC")
+        style.configure("TScrollbar", background="#DCE5F0", troughcolor="#F3F6FB",
+                        borderwidth=0, arrowsize=12)
+        root._temu_visual_style_applied = True
+    except (tk.TclError, RuntimeError):
+        root._temu_visual_style_applied = True
+'''
+    app_lines = app_source.splitlines(keepends=True)
+    app_lines.insert(palette_line, theme_source)
+    app_path.write_text("".join(app_lines), encoding="utf-8")
+
     version_info = ROOT / "TemuWMSApp" / "version_info_temu.txt"
     version_info.write_text("""VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(2, 0, 3, 0), prodvers=(2, 0, 3, 0),
+    filevers=(2, 1, 0, 0), prodvers=(2, 1, 0, 0),
     mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)
   ),
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Temu WMS'),
       StringStruct('FileDescription', 'Temu WMS Dashboard'),
-      StringStruct('FileVersion', '2.0.3'),
+      StringStruct('FileVersion', '2.1.0'),
       StringStruct('InternalName', 'TemuWMS'),
       StringStruct('OriginalFilename', 'TemuWMS.exe'),
       StringStruct('ProductName', 'Temu WMS Desktop'),
-      StringStruct('ProductVersion', '2.0.3')
+      StringStruct('ProductVersion', '2.1.0')
     ])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
