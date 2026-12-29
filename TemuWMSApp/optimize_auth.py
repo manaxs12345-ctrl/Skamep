@@ -93,6 +93,28 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     return live[-1] if live else None
 '''
     replace_once(reader_path, old_auth, new_auth)
+    replace_once(
+        reader_path,
+        '            self.profile_dir.mkdir(parents=True, exist_ok=True)\n',
+        '            # Use a dedicated Chrome profile; do not reuse an Edge profile.\n'
+        '            self.profile_dir = self.profile_dir.parent / "TemuWMS_Chrome_Profile"\n'
+        '            self.profile_dir.mkdir(parents=True, exist_ok=True)\n',
+    )
+    replace_once(
+        reader_path,
+        '                        context = p.chromium.launch_persistent_context(channel="msedge", **launch_options)\n',
+        '                        context = p.chromium.launch_persistent_context(channel="chrome", **launch_options)\n',
+    )
+    replace_once(
+        reader_path,
+        '                            "Не удалось запустить Microsoft Edge. Проверь, что Edge установлен и не занят другим процессом. "\n',
+        '                            "Не удалось запустить Google Chrome. Проверь, что Chrome установлен и не занят другим процессом. "\n',
+    )
+    replace_once(
+        reader_path,
+        '                                        self._emit("auth_wait", message="Вход ещё не завершён. Заверши авторизацию в окне Edge.")\n',
+        '                                        self._emit("auth_wait", message="Вход ещё не завершён. Заверши авторизацию в окне Google Chrome.")\n',
+    )
 
     replace_once(
         reader_path,
@@ -357,7 +379,13 @@ if __name__ == "__main__":
     with test_path.open("a", encoding="utf-8") as stream:
         stream.write(test_append)
 
-    print("Temu WMS auth optimization patch applied.")
+    patched_reader = reader_path.read_text(encoding="utf-8")
+    if 'launch_persistent_context(channel="chrome"' not in patched_reader or 'channel="msedge"' in patched_reader:
+        raise SystemExit("Chrome browser switch could not be verified in wms_reader.py")
+    if "TemuWMS_Chrome_Profile" not in patched_reader:
+        raise SystemExit("Dedicated Chrome profile could not be verified")
+
+    print("Temu WMS auth optimization patch applied: Google Chrome + isolated Chrome profile.")
 
 
 if __name__ == "__main__":
