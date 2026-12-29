@@ -1,0 +1,67 @@
+name: Build Temu WMS Windows EXE
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "TemuWMSLauncher/**"
+      - ".github/workflows/build-temu-wms-exe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish self-contained Windows x64 EXE
+        shell: pwsh
+        run: |
+          dotnet publish TemuWMSLauncher/TemuWMSLauncher.csproj `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=None `
+            -p:DebugSymbols=false `
+            --output publish
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          $exe = "publish/TemuWMS.exe"
+          if (!(Test-Path $exe)) { throw "EXE was not created" }
+          $file = Get-Item $exe
+          if ($file.Length -lt 1000000) { throw "Unexpectedly small EXE: $($file.Length) bytes" }
+          Get-FileHash $exe -Algorithm SHA256 | Format-List
+          Write-Host "Verified $($file.Name), $($file.Length) bytes"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TemuWMS-Windows-x64
+          path: publish/TemuWMS.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: temu-wms-v1.0.0
+          name: Temu WMS Desktop 1.0.0 — Windows x64
+          target_commitish: main
+          files: publish/TemuWMS.exe
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
