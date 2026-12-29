@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 
@@ -130,7 +129,7 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     )
     replace_once(
         reader_path,
-        '                        context = p.chromium.launch_persistent_context(channel="chrome", **launch_options)\n',
+        '                        context = p.chromium.launch_persistent_context(channel="msedge", **launch_options)\n',
         '                        context = p.chromium.launch_persistent_context(channel="chrome", ignore_default_args=["--no-sandbox"], **launch_options)\n',
     )
     replace_once(
@@ -143,11 +142,6 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
         reader_path,
         '                page.wait_for_timeout(1200 * (2 ** attempt))',
         '                page.wait_for_timeout(800 * (2 ** attempt))',
-    )
-    replace_once(
-        reader_path,
-        '                page.reload(wait_until="domcontentloaded", timeout=30000)\n                if _is_system_busy(page):\n                    _recover_system_busy(page)',
-        '                page.reload(wait_until="domcontentloaded", timeout=30000)',
     )
     replace_once(
         reader_path,
@@ -409,8 +403,6 @@ if __name__ == "__main__":
         stream.write(test_append)
 
     patched_reader = reader_path.read_text(encoding="utf-8")
-    patched_reader = re.sub(r"""(['"])--no-sandbox\1\s*,?""", "", patched_reader)
-    reader_path.write_text(patched_reader, encoding="utf-8")
     if 'launch_persistent_context(channel="chrome"' not in patched_reader or 'channel="msedge"' in patched_reader:
         raise SystemExit("Chrome browser switch could not be verified in wms_reader.py")
     if 'ignore_default_args=["--no-sandbox"]' not in patched_reader:
