@@ -97,7 +97,10 @@ def main() -> None:
         }
         widths = {"tote": 190, "warehouse": 150, "age": 110, "subwarehouse": 160, "wave": 115, "status": 180}
         for col in self.details_columns:
-            self.details.heading(col, text=headings.get(col, col), command=lambda c=col: self._sort_detail_column(c))
+            label = headings.get(col, col)
+            if col == self._detail_sort_column:
+                label += " ▼" if self._detail_sort_reverse else " ▲"
+            self.details.heading(col, text=label, command=lambda c=col: self._sort_detail_column(c))
             self.details.column(col, width=widths.get(col, 155), minwidth=85,
                                 anchor="center" if col == "age" else "w", stretch=col in widths)
 '''
@@ -211,6 +214,20 @@ def main() -> None:
             self.message_var.set(f"Не удалось сохранить CSV: {exc}")
 '''
     replace_once(app_path, old_render, new_render)
+    replace_once(
+        app_path,
+        '        if not hasattr(self, "details"):\n            return\n        self.details.delete(*self.details.get_children())\n',
+        '        if not hasattr(self, "details"):\n            return\n'
+        '        table_style = ttk.Style(self)\n'
+        '        table_style.configure("TemuWMS.Treeview", background="#F7F9FC", fieldbackground="#F7F9FC",\n'
+        '                             foreground="#1F2D3D", rowheight=32, font=("Segoe UI", 9), borderwidth=0)\n'
+        '        table_style.configure("TemuWMS.Treeview.Heading", background="#E8EEF6", foreground="#253B57",\n'
+        '                             font=("Segoe UI", 9, "bold"), relief="flat", padding=(10, 9))\n'
+        '        table_style.map("TemuWMS.Treeview", background=[("selected", "#D7E8FC")],\n'
+        '                        foreground=[("selected", "#15283F")])\n'
+        '        self.details.configure(style="TemuWMS.Treeview")\n'
+        '        self.details.delete(*self.details.get_children())\n',
+    )
 
     replace_once(normalize_path if False else norm_path, 'import re\n', 'import json\nimport re\n')
     insert_after = '''def flatten_object(obj: dict[str, Any], prefix: str = "") -> dict[str, Any]:
@@ -282,18 +299,18 @@ def display_fields(obj: dict[str, Any], max_fields: int = 120) -> dict[str, str]
     version_info = ROOT / "TemuWMSApp" / "version_info_temu.txt"
     version_info.write_text("""VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(2, 0, 1, 0), prodvers=(2, 0, 1, 0),
+    filevers=(2, 0, 2, 0), prodvers=(2, 0, 2, 0),
     mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)
   ),
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Temu WMS'),
       StringStruct('FileDescription', 'Temu WMS Dashboard'),
-      StringStruct('FileVersion', '2.0.1'),
+      StringStruct('FileVersion', '2.0.2'),
       StringStruct('InternalName', 'TemuWMS'),
       StringStruct('OriginalFilename', 'TemuWMS.exe'),
       StringStruct('ProductName', 'Temu WMS Desktop'),
-      StringStruct('ProductVersion', '2.0.1')
+      StringStruct('ProductVersion', '2.0.2')
     ])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
