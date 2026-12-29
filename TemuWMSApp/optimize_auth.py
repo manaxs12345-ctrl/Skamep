@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 
@@ -73,6 +74,33 @@ def _is_dashboard_url(url: str) -> bool:
         return False
 
 
+
+def _is_system_busy(page: Any) -> bool:
+    """Detect the transient server-side 'System Busy' page."""
+    try:
+        return bool(page.evaluate("""() => {
+          const text = (document.body?.innerText || "").toLowerCase().replace(/\\s+/g, " ");
+          return /system busy/.test(text) || /please try again later/.test(text);
+        }"""))
+    except Exception:
+        return False
+
+
+def _recover_system_busy(page: Any, attempts: int = 4) -> bool:
+    """Retry a transient WMS busy response with bounded exponential backoff."""
+    for attempt in range(max(1, attempts)):
+        if not _is_system_busy(page):
+            return True
+        try:
+            page.wait_for_timeout(min(2000 * (2 ** attempt), 12000))
+            page.reload(wait_until="domcontentloaded", timeout=45000)
+            page.wait_for_timeout(1800)
+        except Exception:
+            if attempt + 1 >= attempts:
+                break
+    return not _is_system_busy(page)
+
+
 def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> Any | None:
     """Choose a live authenticated WMS tab, not a closed SSO popup left in the list."""
     live: list[Any] = []
@@ -102,7 +130,7 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     )
     replace_once(
         reader_path,
-        '                        context = p.chromium.launch_persistent_context(channel="msedge", **launch_options)\n',
+        '                        context = p.chromium.launch_persistent_context(channel="chrome", ignore_default_args=["--no-sandbox"], **launch_options)\n',
         '                        context = p.chromium.launch_persistent_context(channel="chrome", **launch_options)\n',
     )
     replace_once(
@@ -118,7 +146,7 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     )
     replace_once(
         reader_path,
-        '                page.reload(wait_until="domcontentloaded", timeout=45000)',
+        '                page.reload(wait_until="domcontentloaded", timeout=30000)\n                if _is_system_busy(page):\n                    _recover_system_busy(page)',
         '                page.reload(wait_until="domcontentloaded", timeout=30000)',
     )
     replace_once(
@@ -160,7 +188,13 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
         '''                        authenticated_at_start = _page_is_authenticated(page)
                         self._emit("ready", url=page.url, headless=mode, authenticated=authenticated_at_start)
 ''',
-        '''                        # A persisted Chrome session may finish its SSO redirect after
+        '''                        # Retry transient WMS capacity errors before checking the saved session.
+                        if _is_system_busy(page):
+                            self._emit("warning", message="WMS временно занята. Повторяю загрузку страницы…")
+                            if not _recover_system_busy(page):
+                                self._emit("warning", message="WMS всё ещё занята после нескольких попыток. Проверь позже или нажми «Обновить».")
+
+                        # A persisted Chrome session may finish its SSO redirect after
                         # DOMContentLoaded. Give it a short grace period before showing login.
                         authenticated_page = _select_wms_page(pages, require_authenticated=True)
                         if mode and authenticated_page is None:
@@ -375,8 +409,12 @@ if __name__ == "__main__":
         stream.write(test_append)
 
     patched_reader = reader_path.read_text(encoding="utf-8")
+    patched_reader = re.sub(r"""(['"])--no-sandbox\1\s*,?""", "", patched_reader)
+    reader_path.write_text(patched_reader, encoding="utf-8")
     if 'launch_persistent_context(channel="chrome"' not in patched_reader or 'channel="msedge"' in patched_reader:
         raise SystemExit("Chrome browser switch could not be verified in wms_reader.py")
+    if 'ignore_default_args=["--no-sandbox"]' not in patched_reader:
+        raise SystemExit("Chrome sandbox flag override could not be verified")
     if "TemuWMS_Chrome_Profile" not in patched_reader:
         raise SystemExit("Dedicated Chrome profile could not be verified")
 

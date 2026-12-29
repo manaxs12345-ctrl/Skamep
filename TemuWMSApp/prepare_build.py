@@ -299,18 +299,18 @@ def display_fields(obj: dict[str, Any], max_fields: int = 120) -> dict[str, str]
     version_info = ROOT / "TemuWMSApp" / "version_info_temu.txt"
     version_info.write_text("""VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(2, 0, 2, 0), prodvers=(2, 0, 2, 0),
+    filevers=(2, 0, 3, 0), prodvers=(2, 0, 3, 0),
     mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)
   ),
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Temu WMS'),
       StringStruct('FileDescription', 'Temu WMS Dashboard'),
-      StringStruct('FileVersion', '2.0.2'),
+      StringStruct('FileVersion', '2.0.3'),
       StringStruct('InternalName', 'TemuWMS'),
       StringStruct('OriginalFilename', 'TemuWMS.exe'),
       StringStruct('ProductName', 'Temu WMS Desktop'),
-      StringStruct('ProductVersion', '2.0.2')
+      StringStruct('ProductVersion', '2.0.3')
     ])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
