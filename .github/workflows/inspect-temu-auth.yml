@@ -1,0 +1,51 @@
+name: Inspect Temu WMS login flow
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/inspect-temu-auth.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore verified source
+        run: python restore_payload.py
+      - name: Print login and retry logic
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          for name in ["wms_reader.py", "app.py"]:
+              text = Path(name).read_text(encoding="utf-8")
+              print("\\n========== " + name + " ==========")
+              lines = text.splitlines()
+              if name == "wms_reader.py":
+                  spans = [(1, 120), (180, 420), (420, len(lines))]
+              else:
+                  names = ["def connect_wms", "def _startup_connect", "def capture_now", "def _auto_refresh", "def _poll_events", "def _schedule_reconnect", "def _retry_connection", "def _on_close"]
+                  spans = []
+                  for target in names:
+                      for i, line in enumerate(lines):
+                          if line.startswith("    " + target):
+                              end = i + 1
+                              while end < len(lines) and not re.match(r"^    def |^def |^class ", lines[end]):
+                                  end += 1
+                              spans.append((i + 1, end))
+                              break
+              for a, b in spans:
+                  print(f"--- lines {a}-{b} ---")
+                  for i in range(a - 1, b):
+                      print(f"{i+1}: {lines[i]}")
+          print("\\n========== TEST FILE NAMES ==========")
+          for p in sorted(Path(".").glob("test_*.py")):
+              print(p.name)
+          PY
