@@ -252,19 +252,6 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     )
     replace_once(
         reader_path,
-        '                                current = pages[-1] if pages else page\\n',
-        '                                current = _select_wms_page(pages, require_authenticated=True)\\n'
-        '                                if current is None:\\n'
-        '                                    if mode:\\n'
-        '                                        self._emit("auth_required", message="Сессия WMS истекла. Требуется повторный вход.")\\n'
-        '                                        transition = False\\n'
-        '                                        break\\n'
-        '                                    candidate_sent = False\\n'
-        '                                    self._emit("auth_wait", message="Ожидаю завершения корпоративного входа в WMS…")\\n'
-        '                                    continue\\n',
-    )
-    replace_once(
-        reader_path,
         '''                                    if not mode and authenticated:
                                         # Close the visible login browser and reopen the same profile hidden.
                                         transition = True
