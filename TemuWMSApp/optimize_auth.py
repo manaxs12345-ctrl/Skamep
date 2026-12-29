@@ -86,7 +86,7 @@ def _is_system_busy(page: Any) -> bool:
 
 
 def _recover_system_busy(page: Any, attempts: int = 6) -> bool:
-    """Retry WMS busy screens with patient backoff; the server may need time to recover."""
+    """Retry temporary WMS overload with conservative, increasing wait intervals."""
     delays_ms = (5000, 10000, 20000, 30000, 45000, 60000)
     for attempt in range(min(max(1, attempts), len(delays_ms))):
         if not _is_system_busy(page):
@@ -94,6 +94,7 @@ def _recover_system_busy(page: Any, attempts: int = 6) -> bool:
         try:
             page.wait_for_timeout(delays_ms[attempt])
             page.reload(wait_until="domcontentloaded", timeout=90000)
+            # Some WMS builds render the busy banner after initial HTML is ready.
             page.wait_for_timeout(5000)
         except Exception:
             if attempt + 1 >= attempts:
@@ -187,7 +188,7 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
                         if _is_system_busy(page):
                             self._emit("warning", message="WMS временно занята. Повторяю загрузку страницы…")
                             if not _recover_system_busy(page):
-                                self._emit("warning", message="Сервер WMS не восстановился после длительного ожидания. Это временная ошибка на стороне WMS; попробуй подключиться позже.")
+                                self._emit("warning", message="WMS всё ещё занята после нескольких попыток. Проверь позже или нажми «Обновить».")
 
                         # A persisted Chrome session may finish its SSO redirect after
                         # DOMContentLoaded. Give it a short grace period before showing login.
@@ -229,11 +230,6 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
         reader_path,
         '''                                            current = pages[-1] if pages else page
                                             current.goto(target, wait_until="domcontentloaded", timeout=60000)
-                                            current.wait_for_timeout(5000)
-                                            if _is_system_busy(current):
-                                                self._emit("warning", message="Сервер WMS занят. Повторяю подключение с увеличенными интервалами…")
-                                                if not _recover_system_busy(current):
-                                                    self._emit("warning", message="Сервер WMS пока не отвечает. Оставь программу открытой и попробуй позже.")
                                             self._emit("navigation", url=current.url)
 ''',
         '''                                            current = _select_wms_page(pages) or page
@@ -241,13 +237,42 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
                                                 current.bring_to_front()
                                             except Exception:
                                                 pass
-                                            current.goto(target, wait_until="domcontentloaded", timeout=90000)
-                                            current.wait_for_timeout(5000)
-                                            if _is_system_busy(current):
-                                                self._emit("warning", message="Сервер WMS занят. Повторяю подключение с увеличенными интервалами…")
-                                                if not _recover_system_busy(current):
-                                                    self._emit("warning", message="Сервер WMS пока не отвечает. Оставь программу открытой и попробуй позже.")
+                                            current.goto(target, wait_until="domcontentloaded", timeout=60000)
                                             self._emit("navigation", url=current.url)
+''',
+    )
+    replace_once(
+        reader_path,
+        '''                                current = pages[-1] if pages else page
+                                try:
+                                    if urlparse(current.url).hostname != ALLOWED_HOST:
+                                        if mode:
+                                            self._emit("auth_required", message="Сессия WMS перенаправлена на страницу повторного входа.")
+                                            transition = False
+                                            break
+                                        self._emit("warning", message="Открой корпоративную WMS перед чтением.")
+                                        continue
+                                    with self._json_lock:
+''',
+        '''                                current = _select_wms_page(pages, require_authenticated=True)
+                                if current is None:
+                                    if mode:
+                                        self._emit("auth_required", message="Сессия WMS истекла. Требуется повторный вход.")
+                                        transition = False
+                                        break
+                                    candidate_sent = False
+                                    self._emit("auth_wait", message="Ожидаю завершения корпоративного входа в WMS…")
+                                    continue
+                                try:
+                                    if urlparse(current.url).hostname != ALLOWED_HOST:
+                                        if mode:
+                                            self._emit("auth_required", message="Сессия WMS перенаправлена на страницу повторного входа.")
+                                            transition = False
+                                            break
+                                        candidate_sent = False
+                                        self._emit("auth_wait", message="Ожидаю возврата из корпоративной авторизации…")
+                                        continue
+                                    with self._json_lock:
 ''',
     )
     replace_once(
