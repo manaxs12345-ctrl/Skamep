@@ -85,15 +85,16 @@ def _is_system_busy(page: Any) -> bool:
         return False
 
 
-def _recover_system_busy(page: Any, attempts: int = 4) -> bool:
-    """Retry a transient WMS busy response with bounded exponential backoff."""
-    for attempt in range(max(1, attempts)):
+def _recover_system_busy(page: Any, attempts: int = 6) -> bool:
+    """Retry WMS busy screens with patient backoff; the server may need time to recover."""
+    delays_ms = (5000, 10000, 20000, 30000, 45000, 60000)
+    for attempt in range(min(max(1, attempts), len(delays_ms))):
         if not _is_system_busy(page):
             return True
         try:
-            page.wait_for_timeout(min(2000 * (2 ** attempt), 12000))
-            page.reload(wait_until="domcontentloaded", timeout=45000)
-            page.wait_for_timeout(1800)
+            page.wait_for_timeout(delays_ms[attempt])
+            page.reload(wait_until="domcontentloaded", timeout=90000)
+            page.wait_for_timeout(5000)
         except Exception:
             if attempt + 1 >= attempts:
                 break
@@ -186,7 +187,7 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
                         if _is_system_busy(page):
                             self._emit("warning", message="WMS временно занята. Повторяю загрузку страницы…")
                             if not _recover_system_busy(page):
-                                self._emit("warning", message="WMS всё ещё занята после нескольких попыток. Проверь позже или нажми «Обновить».")
+                                self._emit("warning", message="Сервер WMS не восстановился после длительного ожидания. Это временная ошибка на стороне WMS; попробуй подключиться позже.")
 
                         # A persisted Chrome session may finish its SSO redirect after
                         # DOMContentLoaded. Give it a short grace period before showing login.
@@ -227,7 +228,12 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     replace_once(
         reader_path,
         '''                                            current = pages[-1] if pages else page
-                                            current.goto(target, wait_until="domcontentloaded", timeout=60000)
+                                            current.goto(target, wait_until="domcontentloaded", timeout=90000)
+                                            current.wait_for_timeout(5000)
+                                            if _is_system_busy(current):
+                                                self._emit("warning", message="Сервер WMS занят. Повторяю подключение с увеличенными интервалами…")
+                                                if not _recover_system_busy(current):
+                                                    self._emit("warning", message="Сервер WMS пока не отвечает. Оставь программу открытой и попробуй позже.")
                                             self._emit("navigation", url=current.url)
 ''',
         '''                                            current = _select_wms_page(pages) or page
@@ -235,7 +241,12 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
                                                 current.bring_to_front()
                                             except Exception:
                                                 pass
-                                            current.goto(target, wait_until="domcontentloaded", timeout=60000)
+                                            current.goto(target, wait_until="domcontentloaded", timeout=90000)
+                                            current.wait_for_timeout(5000)
+                                            if _is_system_busy(current):
+                                                self._emit("warning", message="Сервер WMS занят. Повторяю подключение с увеличенными интервалами…")
+                                                if not _recover_system_busy(current):
+                                                    self._emit("warning", message="Сервер WMS пока не отвечает. Оставь программу открытой и попробуй позже.")
                                             self._emit("navigation", url=current.url)
 ''',
     )
