@@ -263,6 +263,11 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
                                     candidate_sent = False
                                     self._emit("auth_wait", message="Ожидаю завершения корпоративного входа в WMS…")
                                     continue
+                                if _is_system_busy(current):
+                                    self._emit("warning", message="Сервер WMS временно занят. Повторяю чтение после паузы…")
+                                    if not _recover_system_busy(current):
+                                        self._emit("warning", message="WMS всё ещё недоступна. Последние сохранённые данные не удалены; попробую ещё раз.")
+                                        continue
                                 try:
                                     if urlparse(current.url).hostname != ALLOWED_HOST:
                                         if mode:
