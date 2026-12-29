@@ -1,0 +1,34 @@
+name: Inspect Conso source for Temu integration
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/inspect-conso-source.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore verified source
+        run: python restore_payload.py
+      - name: Print source modules
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          for name in ["app.py", "wms_reader.py", "normalize.py", "persistence.py", "window_layout.py"]:
+              p = Path(name)
+              print("\\n========== " + name + " (" + str(p.stat().st_size) + " bytes) ==========")
+              print(p.read_text(encoding="utf-8", errors="replace"))
+          print("\\n========== TEST FILES ==========")
+          for p in sorted(Path(".").glob("test_*.py")):
+              print("\\n--- " + p.name + " ---")
+              print(p.read_text(encoding="utf-8", errors="replace"))
+          PY
