@@ -299,6 +299,11 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
         '        self.assertEqual(page.waits, [1200, 2400])',
         '        self.assertEqual(page.waits, [800, 1600])',
     )
+    replace_once(
+        test_path,
+        'from wms_reader import DEFAULT_LOGIN_URL, DEFAULT_DASHBOARD_URL, WMSBrowserWorker, _is_login_url, _page_is_authenticated',
+        'from wms_reader import DEFAULT_LOGIN_URL, DEFAULT_DASHBOARD_URL, WMSBrowserWorker, _is_login_url, _page_is_authenticated, _select_wms_page',
+    )
     test_append = '''
 
 class WmsPageSelectionTests(unittest.TestCase):
