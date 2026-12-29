@@ -228,7 +228,7 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     replace_once(
         reader_path,
         '''                                            current = pages[-1] if pages else page
-                                            current.goto(target, wait_until="domcontentloaded", timeout=90000)
+                                            current.goto(target, wait_until="domcontentloaded", timeout=60000)
                                             current.wait_for_timeout(5000)
                                             if _is_system_busy(current):
                                                 self._emit("warning", message="Сервер WMS занят. Повторяю подключение с увеличенными интервалами…")
@@ -252,37 +252,16 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     )
     replace_once(
         reader_path,
-        '''                                current = pages[-1] if pages else page
-                                try:
-                                    if urlparse(current.url).hostname != ALLOWED_HOST:
-                                        if mode:
-                                            self._emit("auth_required", message="Сессия WMS перенаправлена на страницу повторного входа.")
-                                            transition = False
-                                            break
-                                        self._emit("warning", message="Открой корпоративную WMS перед чтением.")
-                                        continue
-                                    with self._json_lock:
-''',
-        '''                                current = _select_wms_page(pages, require_authenticated=True)
-                                if current is None:
-                                    if mode:
-                                        self._emit("auth_required", message="Сессия WMS истекла. Требуется повторный вход.")
-                                        transition = False
-                                        break
-                                    candidate_sent = False
-                                    self._emit("auth_wait", message="Ожидаю завершения корпоративного входа в WMS…")
-                                    continue
-                                try:
-                                    if urlparse(current.url).hostname != ALLOWED_HOST:
-                                        if mode:
-                                            self._emit("auth_required", message="Сессия WMS перенаправлена на страницу повторного входа.")
-                                            transition = False
-                                            break
-                                        candidate_sent = False
-                                        self._emit("auth_wait", message="Ожидаю возврата из корпоративной авторизации…")
-                                        continue
-                                    with self._json_lock:
-''',
+        '                                current = pages[-1] if pages else page\\n',
+        '                                current = _select_wms_page(pages, require_authenticated=True)\\n'
+        '                                if current is None:\\n'
+        '                                    if mode:\\n'
+        '                                        self._emit("auth_required", message="Сессия WMS истекла. Требуется повторный вход.")\\n'
+        '                                        transition = False\\n'
+        '                                        break\\n'
+        '                                    candidate_sent = False\\n'
+        '                                    self._emit("auth_wait", message="Ожидаю завершения корпоративного входа в WMS…")\\n'
+        '                                    continue\\n',
     )
     replace_once(
         reader_path,
