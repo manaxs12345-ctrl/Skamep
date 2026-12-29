@@ -1,10 +1,12 @@
-name: Build Temu WMS Windows EXE
+name: Build Temu WMS Dashboard Windows EXE
 
 on:
   push:
     branches: [main]
     paths:
-      - "TemuWMSLauncher/**"
+      - "TemuWMSApp/**"
+      - "build_payload/**"
+      - "restore_payload.py"
       - ".github/workflows/build-temu-wms-exe.yml"
   workflow_dispatch:
 
@@ -13,54 +15,72 @@ permissions:
 
 jobs:
   build:
+    name: Build Temu WMS Dashboard
     runs-on: windows-latest
     steps:
-      - name: Checkout
+      - name: Checkout verified source
         uses: actions/checkout@v4
 
-      - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          dotnet-version: "8.0.x"
+          python-version: "3.12"
+          architecture: "x64"
 
-      - name: Publish self-contained Windows x64 EXE
+      - name: Restore and verify Conso source archive
+        run: python restore_payload.py
+
+      - name: Apply Temu WMS dashboard changes
+        run: python TemuWMSApp/prepare_build.py
+
+      - name: Install build dependencies
         shell: pwsh
         run: |
-          dotnet publish TemuWMSLauncher/TemuWMSLauncher.csproj `
-            --configuration Release `
-            --runtime win-x64 `
-            --self-contained true `
-            -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:DebugType=None `
-            -p:DebugSymbols=false `
-            --output publish
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-windows.txt
+
+      - name: Compile Python modules
+        run: python -m py_compile app.py wms_reader.py normalize.py persistence.py window_layout.py
+
+      - name: Run unit tests
+        run: python -m unittest -v
+
+      - name: Build single-file Windows EXE
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed `
+            --name TemuWMS `
+            --version-file TemuWMSApp/version_info_temu.txt `
+            --icon conso_dashboard.ico --add-data "conso_dashboard.ico;." `
+            --collect-all playwright --collect-all greenlet `
+            --hidden-import=playwright.sync_api --hidden-import=greenlet `
+            --hidden-import=tkinter --hidden-import=tkinter.ttk app.py
 
       - name: Verify executable
         shell: pwsh
         run: |
-          $exe = "publish/TemuWMS.exe"
+          $exe = "dist/TemuWMS.exe"
           if (!(Test-Path $exe)) { throw "EXE was not created" }
           $file = Get-Item $exe
           if ($file.Length -lt 1000000) { throw "Unexpectedly small EXE: $($file.Length) bytes" }
           Get-FileHash $exe -Algorithm SHA256 | Format-List
           Write-Host "Verified $($file.Name), $($file.Length) bytes"
 
-      - name: Upload build artifact
+      - name: Upload Windows executable artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TemuWMS-Windows-x64
-          path: publish/TemuWMS.exe
+          name: TemuWMS-2.0.0-Windows-x64
+          path: dist/TemuWMS.exe
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub release
+      - name: Publish downloadable EXE release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: temu-wms-v1.0.0
-          name: Temu WMS Desktop 1.0.0 — Windows x64
+          tag_name: temu-wms-v2.0.0
+          name: Temu WMS Dashboard 2.0.0 — Windows x64
           target_commitish: main
-          files: publish/TemuWMS.exe
+          files: dist/TemuWMS.exe
           fail_on_unmatched_files: true
           generate_release_notes: false
         env:
