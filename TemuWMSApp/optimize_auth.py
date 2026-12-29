@@ -1,0 +1,359 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def replace_once(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    count = text.count(old)
+    if count != 1:
+        raise SystemExit(f"{path.name}: expected one patch point, found {count}: {old[:100]!r}")
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def main() -> None:
+    reader_path = ROOT / "wms_reader.py"
+    app_path = ROOT / "app.py"
+    test_path = ROOT / "test_wms_reader.py"
+
+    old_auth = '''def _page_is_authenticated(page: Any) -> bool:
+    """Check both the URL and common embedded login forms used by WMS/SSO."""
+    try:
+        if _is_login_url(page.url):
+            return False
+        has_login_form = page.evaluate("""() => {
+          const visible = el => {
+            const r = el.getBoundingClientRect();
+            const s = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+          };
+          const password = Array.from(document.querySelectorAll('input[type=password]')).some(visible);
+          const loginAction = Array.from(document.forms || []).some(f => /login|signin|sso|auth/i.test(f.action || ''));
+          return password || loginAction;
+        }""")
+        return not bool(has_login_form)
+    except Exception:
+        return not _is_login_url(getattr(page, "url", ""))
+'''
+    new_auth = '''def _page_is_authenticated(page: Any) -> bool:
+    """Require the corporate WMS origin and a successful DOM check."""
+    try:
+        if _is_login_url(page.url):
+            return False
+        has_login_form = page.evaluate("""() => {
+          const visible = el => {
+            const r = el.getBoundingClientRect();
+            const s = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+          };
+          const password = Array.from(document.querySelectorAll('input[type=password]')).some(visible);
+          const loginAction = Array.from(document.forms || []).some(f => /login|signin|sso|auth/i.test(f.action || ''));
+          return password || loginAction;
+        }""")
+        return not bool(has_login_form)
+    except Exception:
+        # A closed popup, an unfinished navigation or an unavailable document is
+        # not evidence of a valid session.
+        return False
+
+
+def _is_dashboard_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+        target = urlparse(DEFAULT_DASHBOARD_URL)
+        return (
+            parsed.scheme.lower() == "https"
+            and parsed.hostname == ALLOWED_HOST
+            and parsed.path.rstrip("/") == target.path.rstrip("/")
+        )
+    except Exception:
+        return False
+
+
+def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> Any | None:
+    """Choose a live authenticated WMS tab, not a closed SSO popup left in the list."""
+    live: list[Any] = []
+    for candidate in pages:
+        try:
+            if candidate.is_closed():
+                continue
+        except Exception:
+            pass
+        live.append(candidate)
+
+    authenticated = [candidate for candidate in live if _page_is_authenticated(candidate)]
+    if authenticated:
+        dashboard = [candidate for candidate in authenticated if _is_dashboard_url(candidate.url)]
+        return (dashboard or authenticated)[-1]
+    if require_authenticated:
+        return None
+    return live[-1] if live else None
+'''
+    replace_once(reader_path, old_auth, new_auth)
+
+    replace_once(
+        reader_path,
+        '                page.wait_for_timeout(1200 * (2 ** attempt))',
+        '                page.wait_for_timeout(800 * (2 ** attempt))',
+    )
+    replace_once(
+        reader_path,
+        '                page.reload(wait_until="domcontentloaded", timeout=45000)',
+        '                page.reload(wait_until="domcontentloaded", timeout=30000)',
+    )
+    replace_once(
+        reader_path,
+        '        page.wait_for_timeout(1800)\n        return result',
+        '        page.wait_for_timeout(900)\n        return result',
+    )
+
+    replace_once(
+        reader_path,
+        '''                            pages.append(page)
+                            page.on("response", on_response)
+                            page.on("framenavigated", lambda frame: self._on_navigation(frame, page))
+''',
+        '''                            pages.append(page)
+                            page.on("response", on_response)
+                            page.on("framenavigated", lambda frame: self._on_navigation(frame, page))
+                            page.on("close", lambda closed=page: pages.remove(closed) if closed in pages else None)
+''',
+    )
+    replace_once(
+        reader_path,
+        '''                        page = pages[-1] if pages else context.new_page()
+                        if not pages:
+                            attach_page(page)
+
+                        if not page.url or page.url == "about:blank":
+''',
+        '''                        page = _select_wms_page(pages)
+                        if page is None:
+                            page = context.new_page()
+                            attach_page(page)
+
+                        if not page.url or page.url == "about:blank":
+''',
+    )
+    replace_once(
+        reader_path,
+        '''                        authenticated_at_start = _page_is_authenticated(page)
+                        self._emit("ready", url=page.url, headless=mode, authenticated=authenticated_at_start)
+''',
+        '''                        # A persisted Edge session may finish its SSO redirect after
+                        # DOMContentLoaded. Give it a short grace period before showing login.
+                        authenticated_page = _select_wms_page(pages, require_authenticated=True)
+                        if mode and authenticated_page is None:
+                            for _ in range(24):
+                                if self.stop_event.is_set():
+                                    break
+                                page.wait_for_timeout(500)
+                                authenticated_page = _select_wms_page(pages, require_authenticated=True)
+                                if authenticated_page is not None:
+                                    break
+                        authenticated_at_start = authenticated_page is not None
+                        if authenticated_page is not None:
+                            page = authenticated_page
+                        self._emit("ready", url=page.url, headless=mode, authenticated=authenticated_at_start)
+''',
+    )
+
+    replace_once(
+        reader_path,
+        '''                                    if not mode and not candidate_sent and pages:
+                                        try:
+                                            current_url = pages[-1].url
+                                            if _page_is_authenticated(pages[-1]):
+                                                candidate_sent = True
+                                                self._emit("auth_candidate", url=current_url)
+                                        except Exception:
+                                            pass
+''',
+        '''                                    if not mode and not candidate_sent:
+                                        authenticated_page = _select_wms_page(pages, require_authenticated=True)
+                                        if authenticated_page is not None:
+                                            candidate_sent = True
+                                            self._emit("auth_candidate", url=authenticated_page.url)
+''',
+    )
+    replace_once(
+        reader_path,
+        '''                                            current = pages[-1] if pages else page
+                                            current.goto(target, wait_until="domcontentloaded", timeout=60000)
+                                            self._emit("navigation", url=current.url)
+''',
+        '''                                            current = _select_wms_page(pages) or page
+                                            try:
+                                                current.bring_to_front()
+                                            except Exception:
+                                                pass
+                                            current.goto(target, wait_until="domcontentloaded", timeout=60000)
+                                            self._emit("navigation", url=current.url)
+''',
+    )
+    replace_once(
+        reader_path,
+        '''                                current = pages[-1] if pages else page
+                                try:
+                                    if urlparse(current.url).hostname != ALLOWED_HOST:
+                                        if mode:
+                                            self._emit("auth_required", message="Сессия WMS перенаправлена на страницу повторного входа.")
+                                            transition = False
+                                            break
+                                        self._emit("warning", message="Открой корпоративную WMS перед чтением.")
+                                        continue
+                                    with self._json_lock:
+''',
+        '''                                current = _select_wms_page(pages, require_authenticated=True)
+                                if current is None:
+                                    if mode:
+                                        self._emit("auth_required", message="Сессия WMS истекла. Требуется повторный вход.")
+                                        transition = False
+                                        break
+                                    candidate_sent = False
+                                    self._emit("auth_wait", message="Ожидаю завершения корпоративного входа в WMS…")
+                                    continue
+                                try:
+                                    if urlparse(current.url).hostname != ALLOWED_HOST:
+                                        if mode:
+                                            self._emit("auth_required", message="Сессия WMS перенаправлена на страницу повторного входа.")
+                                            transition = False
+                                            break
+                                        candidate_sent = False
+                                        self._emit("auth_wait", message="Ожидаю возврата из корпоративной авторизации…")
+                                        continue
+                                    with self._json_lock:
+''',
+    )
+    replace_once(
+        reader_path,
+        '''                                    if not mode and authenticated:
+                                        # Close the visible login browser and reopen the same profile hidden.
+                                        transition = True
+                                        break
+                                    if mode and not authenticated:
+''',
+        '''                                    if not mode and authenticated:
+                                        # Close the visible login browser and reopen the same profile hidden.
+                                        transition = True
+                                        break
+                                    if not mode and not authenticated:
+                                        candidate_sent = False
+                                        self._emit("auth_wait", message="Вход ещё не завершён. Заверши авторизацию в окне Edge.")
+                                    if mode and not authenticated:
+''',
+    )
+    replace_once(
+        reader_path,
+        '''            if not self.headless and not _is_login_url(url):
+                self._emit("auth_candidate", url=url)
+''',
+        '',
+    )
+
+    replace_once(
+        app_path,
+        '''        if self.worker.thread and self.worker.thread.is_alive():
+            if self.connected:
+                self.capture_now()
+            else:
+                self.message_var.set(self._t("connecting"))
+            return
+''',
+        '''        if self.worker.thread and self.worker.thread.is_alive():
+            if self.connected and self.session_valid:
+                self.capture_now()
+            elif self.connected:
+                self.session_valid = False
+                self.worker.start(self.config.get("login_url", DEFAULT_LOGIN_URL), headless=False)
+                self._set_status(self._t("sign_in"), PALETTE["yellow_fg"])
+                self.message_var.set(self._t("login"))
+            else:
+                self.message_var.set(self._t("connecting"))
+            return
+''',
+    )
+    replace_once(
+        app_path,
+        '''            elif event.kind == "navigation":
+                # Navigation text is intentionally not exposed in the main UI.
+                pass
+''',
+        '''            elif event.kind == "auth_wait":
+                self.session_valid = False
+                self.capture_pending = False
+                self.refresh_button.configure(state="normal")
+                self._set_status(self._t("sign_in"), PALETTE["yellow_fg"])
+                self.message_var.set(str(data.get("message", self._t("login")))[:240])
+            elif event.kind == "navigation":
+                # Navigation text is intentionally not exposed in the main UI.
+                pass
+''',
+    )
+
+    replace_once(
+        test_path,
+        '        self.assertEqual(page.waits, [1200, 2400])',
+        '        self.assertEqual(page.waits, [800, 1600])',
+    )
+    test_append = '''
+
+class WmsPageSelectionTests(unittest.TestCase):
+    class FakePage:
+        def __init__(self, url, authenticated=True, closed=False, fail=False):
+            self.url = url
+            self.authenticated = authenticated
+            self.closed = closed
+            self.fail = fail
+
+        def is_closed(self):
+            return self.closed
+
+        def evaluate(self, _script):
+            if self.fail:
+                raise RuntimeError("document is not available")
+            return not self.authenticated
+
+        def bring_to_front(self):
+            pass
+
+    def test_selects_live_dashboard_instead_of_closed_sso_popup(self):
+        dashboard = self.FakePage(DEFAULT_DASHBOARD_URL, authenticated=True)
+        popup = self.FakePage("https://login.example.com/sso", authenticated=False, closed=True)
+        self.assertIs(_select_wms_page([dashboard, popup], require_authenticated=True), dashboard)
+
+    def test_prefers_dashboard_to_newer_login_tab(self):
+        dashboard = self.FakePage(DEFAULT_DASHBOARD_URL, authenticated=True)
+        login = self.FakePage(DEFAULT_LOGIN_URL, authenticated=False)
+        self.assertIs(_select_wms_page([dashboard, login], require_authenticated=True), dashboard)
+
+    def test_waits_when_only_sso_page_is_open(self):
+        login = self.FakePage("https://login.example.com/sso", authenticated=False)
+        self.assertIsNone(_select_wms_page([login], require_authenticated=True))
+
+    def test_document_error_is_not_treated_as_authenticated(self):
+        page = self.FakePage(DEFAULT_DASHBOARD_URL, fail=True)
+        self.assertFalse(_page_is_authenticated(page))
+        self.assertIsNone(_select_wms_page([page], require_authenticated=True))
+
+    def test_selects_latest_live_login_page_when_auth_is_not_required(self):
+        old = self.FakePage(DEFAULT_LOGIN_URL, authenticated=False)
+        current = self.FakePage("https://login.example.com/sso", authenticated=False)
+        closed = self.FakePage("about:blank", authenticated=False, closed=True)
+        self.assertIs(_select_wms_page([old, current, closed]), current)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+    with test_path.open("a", encoding="utf-8") as stream:
+        stream.write(test_append)
+
+    print("Temu WMS auth optimization patch applied.")
+
+
+if __name__ == "__main__":
+    main()
