@@ -17,9 +17,6 @@ def replace_once(path: Path, old: str, new: str) -> None:
 def main() -> None:
     app_path = ROOT / "app.py"
     norm_path = ROOT / "normalize.py"
-    app = app_path.read_text(encoding="utf-8")
-    normalize = norm_path.read_text(encoding="utf-8")
-
     replace_once(app_path, "import json\nimport os\n", "import csv\nimport json\nimport os\n")
     replace_once(app_path, "from tkinter import ttk\n", "from tkinter import filedialog, ttk\n")
     replace_once(app_path, 'APP_NAME = "Conso Dashboard"', 'APP_NAME = "Temu WMS"')
