@@ -130,8 +130,8 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     )
     replace_once(
         reader_path,
-        '                        context = p.chromium.launch_persistent_context(channel="chrome", ignore_default_args=["--no-sandbox"], **launch_options)\n',
         '                        context = p.chromium.launch_persistent_context(channel="chrome", **launch_options)\n',
+        '                        context = p.chromium.launch_persistent_context(channel="chrome", ignore_default_args=["--no-sandbox"], **launch_options)\n',
     )
     replace_once(
         reader_path,
