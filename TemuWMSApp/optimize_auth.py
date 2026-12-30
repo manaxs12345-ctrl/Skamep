@@ -40,8 +40,11 @@ def main() -> None:
         return not _is_login_url(getattr(page, "url", ""))
 '''
     new_auth = '''def _page_is_authenticated(page: Any) -> bool:
-    """Require the corporate WMS origin and a successful DOM check."""
+    """Require a live HTTPS page on the approved corporate WMS host."""
     try:
+        parsed = urlparse(page.url)
+        if parsed.scheme.lower() != "https" or parsed.hostname != ALLOWED_HOST:
+            return False
         if _is_login_url(page.url):
             return False
         has_login_form = page.evaluate("""() => {
@@ -289,23 +292,21 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
         r"(?P<body>.*?)(?=^(?P=indent)if mode and not authenticated:)"
     )
     transition_match = transition_pattern.search(reader_source)
-    if transition_match:
-        indent = transition_match.group("indent")
-        body = transition_match.group("body")
-        if "transition = True" in body or "Close the visible login browser" in body:
-            single_browser_block = (
-                f"{indent}if not mode and authenticated:\n"
-                f"{indent}    # Keep the existing authenticated Chrome context; do not relaunch.\n"
-                f"{indent}    transition = False\n"
-            )
-            reader_source = (
-                reader_source[:transition_match.start()]
-                + single_browser_block
-                + reader_source[transition_match.end():]
-            )
-            reader_path.write_text(reader_source, encoding="utf-8")
-    elif "Close the visible login browser and reopen the same profile hidden" in reader_source:
-        raise SystemExit("Could not safely disable the second-browser login transition")
+    if not transition_match:
+        raise SystemExit("Could not locate the authenticated Chrome transition block")
+    indent = transition_match.group("indent")
+    single_browser_block = (
+        f"{indent}if not mode and authenticated:\\n"
+        f"{indent}    # Keep the existing authenticated Chrome context; do not relaunch.\\n"
+        f"{indent}    # Stay in the worker command loop for the next capture.\\n"
+        f"{indent}    continue\\n"
+    )
+    reader_source = (
+        reader_source[:transition_match.start()]
+        + single_browser_block
+        + reader_source[transition_match.end():]
+    )
+    reader_path.write_text(reader_source, encoding="utf-8")
 
     replace_once(
         reader_path,
@@ -386,6 +387,11 @@ class WmsPageSelectionTests(unittest.TestCase):
         def bring_to_front(self):
             pass
 
+    def test_external_page_is_not_mistaken_for_authenticated_wms(self):
+        page = self.FakePage("https://example.com/", authenticated=True)
+        self.assertFalse(_page_is_authenticated(page))
+        self.assertIsNone(_select_wms_page([page], require_authenticated=True))
+
     def test_selects_live_dashboard_instead_of_closed_sso_popup(self):
         dashboard = self.FakePage(DEFAULT_DASHBOARD_URL, authenticated=True)
         popup = self.FakePage("https://login.example.com/sso", authenticated=False, closed=True)
@@ -429,6 +435,13 @@ if __name__ == "__main__":
         raise SystemExit("Unexpected second-browser login transition remains")
     if "Keep the existing authenticated Chrome context; do not relaunch." not in patched_reader:
         raise SystemExit("Single-browser login flow could not be verified")
+    patched_transition = transition_pattern.search(patched_reader)
+    if (
+        not patched_transition
+        or "continue" not in patched_transition.group("body")
+        or "transition = False" in patched_transition.group("body")
+    ):
+        raise SystemExit("Authenticated Chrome context would still be closed after capture")
 
     print("Temu WMS auth optimization patch applied: one persistent Google Chrome context.")
 
