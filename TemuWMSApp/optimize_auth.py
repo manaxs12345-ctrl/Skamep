@@ -296,10 +296,10 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
         raise SystemExit("Could not locate the authenticated Chrome transition block")
     indent = transition_match.group("indent")
     single_browser_block = (
-        f"{indent}if not mode and authenticated:\\n"
-        f"{indent}    # Keep the existing authenticated Chrome context; do not relaunch.\\n"
-        f"{indent}    # Stay in the worker command loop for the next capture.\\n"
-        f"{indent}    continue\\n"
+        f"{indent}if not mode and authenticated:\n"
+        f"{indent}    # Keep the existing authenticated Chrome context; do not relaunch.\n"
+        f"{indent}    # Stay in the worker command loop for the next capture.\n"
+        f"{indent}    continue\n"
     )
     reader_source = (
         reader_source[:transition_match.start()]
