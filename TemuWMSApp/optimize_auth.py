@@ -427,7 +427,7 @@ if __name__ == "__main__":
         raise SystemExit("Dedicated Chrome profile could not be verified")
     if "Close the visible login browser and reopen the same profile hidden" in patched_reader:
         raise SystemExit("Unexpected second-browser login transition remains")
-    if "Keep the already-authenticated visible Chrome context" not in patched_reader:
+    if "Keep the existing authenticated Chrome context; do not relaunch." not in patched_reader:
         raise SystemExit("Single-browser login flow could not be verified")
 
     print("Temu WMS auth optimization patch applied: one persistent Google Chrome context.")
