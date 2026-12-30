@@ -1,0 +1,42 @@
+name: Inspect Temu WMS source (temporary)
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/inspect-temu-wms-source.yml"
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore and apply production source patches
+        run: |
+          python restore_payload.py
+          python TemuWMSApp/prepare_build.py
+          python TemuWMSApp/optimize_auth.py
+      - name: Print WMS reader diagnostic sections
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          lines = Path("wms_reader.py").read_text(encoding="utf-8").splitlines()
+          needles = ("System Busy", "def _page_is_authenticated", "def _select_wms_page",
+                     "def on_response", "def attach_page", "authenticated_at_start",
+                     "while not self.stop_event", "page.goto", "target =")
+          spans = []
+          for needle in needles:
+              hits = [i for i, line in enumerate(lines) if needle in line]
+              for i in hits:
+                  start, end = max(0, i-14), min(len(lines), i+32)
+                  if not any(start < b and end > a for a,b in spans):
+                      spans.append((start,end))
+          for start,end in sorted(spans):
+              print(f"\\n--- wms_reader.py lines {start+1}-{end} ---")
+              for i in range(start,end):
+                  print(f"{i+1:04d}: {lines[i]}")
+          PY
