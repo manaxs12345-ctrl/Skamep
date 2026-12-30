@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 
@@ -280,25 +281,32 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
                                     with self._json_lock:
 ''',
     )
-    replace_once(
-        reader_path,
-        '''                                    if not mode and authenticated:
-                                        # Keep the already-authenticated visible Chrome context.
-                                        # Do not close/relaunch the browser headless: this avoids
-                                        # profile locking and preserves the exact SSO session.
-                                        transition = False
-                                    if mode and not authenticated:
-''',
-        '''                                    if not mode and authenticated:
-                                        # Close the visible login browser and reopen the same profile hidden.
-                                        transition = True
-                                        break
-                                    if not mode and not authenticated:
-                                        candidate_sent = False
-                                        self._emit("auth_wait", message="Вход ещё не завершён. Заверши авторизацию в окне Google Chrome.")
-                                    if mode and not authenticated:
-''',
+    # Keep one Chrome process for login and reading. Match the transition block
+    # structurally because the verified source archive can vary in whitespace.
+    reader_source = reader_path.read_text(encoding="utf-8")
+    transition_pattern = re.compile(
+        r"(?ms)^(?P<indent>[ \\t]*)if not mode and authenticated:\\n"
+        r"(?P<body>.*?)(?=^(?P=indent)if mode and not authenticated:)"
     )
+    transition_match = transition_pattern.search(reader_source)
+    if transition_match:
+        indent = transition_match.group("indent")
+        body = transition_match.group("body")
+        if "transition = True" in body or "Close the visible login browser" in body:
+            single_browser_block = (
+                f"{indent}if not mode and authenticated:\\n"
+                f"{indent}    # Keep the existing authenticated Chrome context; do not relaunch.\\n"
+                f"{indent}    transition = False\\n"
+            )
+            reader_source = (
+                reader_source[:transition_match.start()]
+                + single_browser_block
+                + reader_source[transition_match.end():]
+            )
+            reader_path.write_text(reader_source, encoding="utf-8")
+    elif "Close the visible login browser and reopen the same profile hidden" in reader_source:
+        raise SystemExit("Could not safely disable the second-browser login transition")
+
     replace_once(
         reader_path,
         '''            if not self.headless and not _is_login_url(url):
