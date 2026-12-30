@@ -39,4 +39,7 @@ jobs:
               print(f"\\n--- wms_reader.py lines {start+1}-{end} ---")
               for i in range(start,end):
                   print(f"{i+1:04d}: {lines[i]}")
+          print("\\n--- Main worker loop ---")
+          for i in range(430, min(580, len(lines))):
+              print(f"{i+1:04d}: {lines[i]}")
           PY
