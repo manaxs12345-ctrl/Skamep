@@ -285,7 +285,7 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     # structurally because the verified source archive can vary in whitespace.
     reader_source = reader_path.read_text(encoding="utf-8")
     transition_pattern = re.compile(
-        r"(?ms)^(?P<indent>[ \\t]*)if not mode and authenticated:\\n"
+        r"(?ms)^(?P<indent>[ \t]*)if not mode and authenticated:\n"
         r"(?P<body>.*?)(?=^(?P=indent)if mode and not authenticated:)"
     )
     transition_match = transition_pattern.search(reader_source)
@@ -294,9 +294,9 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
         body = transition_match.group("body")
         if "transition = True" in body or "Close the visible login browser" in body:
             single_browser_block = (
-                f"{indent}if not mode and authenticated:\\n"
-                f"{indent}    # Keep the existing authenticated Chrome context; do not relaunch.\\n"
-                f"{indent}    transition = False\\n"
+                f"{indent}if not mode and authenticated:\n"
+                f"{indent}    # Keep the existing authenticated Chrome context; do not relaunch.\n"
+                f"{indent}    transition = False\n"
             )
             reader_source = (
                 reader_source[:transition_match.start()]
