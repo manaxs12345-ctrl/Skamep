@@ -283,9 +283,10 @@ def _select_wms_page(pages: list[Any], require_authenticated: bool = False) -> A
     replace_once(
         reader_path,
         '''                                    if not mode and authenticated:
-                                        # Close the visible login browser and reopen the same profile hidden.
-                                        transition = True
-                                        break
+                                        # Keep the already-authenticated visible Chrome context.
+                                        # Do not close/relaunch the browser headless: this avoids
+                                        # profile locking and preserves the exact SSO session.
+                                        transition = False
                                     if mode and not authenticated:
 ''',
         '''                                    if not mode and authenticated:
@@ -416,8 +417,12 @@ if __name__ == "__main__":
         raise SystemExit("Chrome sandbox flag override could not be verified")
     if "TemuWMS_Chrome_Profile" not in patched_reader:
         raise SystemExit("Dedicated Chrome profile could not be verified")
+    if "Close the visible login browser and reopen the same profile hidden" in patched_reader:
+        raise SystemExit("Unexpected second-browser login transition remains")
+    if "Keep the already-authenticated visible Chrome context" not in patched_reader:
+        raise SystemExit("Single-browser login flow could not be verified")
 
-    print("Temu WMS auth optimization patch applied: Google Chrome + isolated Chrome profile.")
+    print("Temu WMS auth optimization patch applied: one persistent Google Chrome context.")
 
 
 if __name__ == "__main__":

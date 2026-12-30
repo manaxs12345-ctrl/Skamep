@@ -385,18 +385,18 @@ def _apply_temu_visual_style(root):
     version_info = ROOT / "TemuWMSApp" / "version_info_temu.txt"
     version_info.write_text("""VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(2, 2, 0, 0), prodvers=(2, 2, 0, 0),
+    filevers=(2, 3, 0, 0), prodvers=(2, 3, 0, 0),
     mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)
   ),
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Temu WMS'),
       StringStruct('FileDescription', 'Temu WMS Dashboard'),
-      StringStruct('FileVersion', '2.2.0'),
+      StringStruct('FileVersion', '2.3.0'),
       StringStruct('InternalName', 'TemuWMS'),
       StringStruct('OriginalFilename', 'TemuWMS.exe'),
       StringStruct('ProductName', 'Temu WMS Desktop'),
-      StringStruct('ProductVersion', '2.2.0')
+      StringStruct('ProductVersion', '2.3.0')
     ])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
